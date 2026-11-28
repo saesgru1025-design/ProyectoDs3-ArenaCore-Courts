@@ -1,0 +1,608 @@
+openapi: 3.0.3
+info:
+  title: ArenaCore - Courts Service API
+  version: 1.0.0
+  description: >
+    Microservicio de Canchas y Partidos de ArenaCore (GolFlow).
+    Gestiona sedes, canchas (FUTBOL_5/7/8/11), mantenimientos, disponibilidad horaria,
+    reservas con prevencion anti-overbooking en PostgreSQL, check-in y orquestacion de liquidacion y cierre.
+servers:
+  - url: http://localhost:8080
+    description: Servidor local Docker Compose (courts-service)
+
+tags:
+  - name: Sedes y Canchas
+  - name: Disponibilidad
+  - name: Reservas
+  - name: Sesiones de Juego
+  - name: Salud
+
+paths:
+  /actuator/health:
+    get:
+      tags: [Salud]
+      summary: Estado de salud del servicio y base db_courts
+      responses:
+        "200":
+          description: Servicio saludable (UP)
+
+  /actuator/info:
+    get:
+      tags: [Salud]
+      summary: Informacion basica del servicio
+      responses:
+        "200":
+          description: Metadatos del servicio
+
+  /api/v1/sedes:
+    post:
+      tags: [Sedes y Canchas]
+      summary: Crear sede deportiva (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SedeCreateRequest"
+      responses:
+        "201":
+          description: Sede creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SedeResponse"
+    get:
+      tags: [Sedes y Canchas]
+      summary: Listar sedes deportivas
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Listado de sedes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SedeResponse"
+
+  /api/v1/canchas:
+    post:
+      tags: [Sedes y Canchas]
+      summary: Crear cancha sintetica (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CanchaCreateRequest"
+      responses:
+        "201":
+          description: Cancha creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CanchaResponse"
+    get:
+      tags: [Sedes y Canchas]
+      summary: Listar canchas (opcionalmente filtradas por sedeId)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: sedeId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Listado de canchas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CanchaResponse"
+
+  /api/v1/canchas/{id}/estado:
+    patch:
+      tags: [Sedes y Canchas]
+      summary: Actualizar estado operativo de cancha (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CanchaEstadoRequest"
+      responses:
+        "200":
+          description: Estado actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CanchaResponse"
+
+  /api/v1/canchas/{id}/mantenimientos:
+    post:
+      tags: [Sedes y Canchas]
+      summary: Programar mantenimiento de cancha (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MantenimientoRequest"
+      responses:
+        "201":
+          description: Mantenimiento programado
+
+  /api/v1/disponibilidad:
+    get:
+      tags: [Disponibilidad]
+      summary: Consultar grilla horaria (07:00 a 22:00) por fecha
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fecha
+          in: query
+          required: false
+          description: Fecha en formato YYYY-MM-DD (por defecto hoy America/Bogota)
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Grilla de disponibilidad por cancha
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisponibilidadDiaResponse"
+
+  /api/v1/reservas:
+    post:
+      tags: [Reservas]
+      summary: Crear reserva de cancha (idempotente y anti-overbooking)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrearReservaRequest"
+      responses:
+        "201":
+          description: Reserva creada (o respuesta original si la Idempotency-Key ya existia)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservaResponse"
+        "400":
+          description: Horario invalido o fuera de 07:00-23:00
+        "409":
+          description: Conflicto por overbooking o mantenimiento programado
+        "422":
+          description: Idempotency-Key reutilizada con payload diferente
+    get:
+      tags: [Reservas]
+      summary: Listar reservas (opcionalmente por fecha)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fecha
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Listado de reservas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ReservaResponse"
+
+  /api/v1/reservas/{id}/cancelar:
+    post:
+      tags: [Reservas]
+      summary: Cancelar reserva (aplica politica 4 horas o autorizacion excepcional)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelarReservaRequest"
+      responses:
+        "200":
+          description: Reserva cancelada y franja liberada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservaResponse"
+        "409":
+          description: Reserva no confirmada o autorizacion excepcional no aprobada
+
+  /api/v1/sesiones-juego/checkin:
+    post:
+      tags: [Sesiones de Juego]
+      summary: Registrar ingreso a cancha (desde reserva o ingreso directo walk-in)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckInRequest"
+      responses:
+        "201":
+          description: Sesion de juego ACTIVA creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SesionJuegoResponse"
+        "409":
+          description: Conflicto de franja u overbooking
+
+  /api/v1/sesiones-juego:
+    get:
+      tags: [Sesiones de Juego]
+      summary: Listar sesiones de juego (activas o todas)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: activas
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Listado de sesiones de juego
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SesionJuegoResponse"
+
+  /api/v1/sesiones-juego/{id}:
+    get:
+      tags: [Sesiones de Juego]
+      summary: Consultar detalle de sesion de juego por UUID
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Detalle de sesion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SesionJuegoResponse"
+        "404":
+          description: Sesion no encontrada
+
+  /api/v1/sesiones-juego/{id}/solicitar-liquidacion:
+    post:
+      tags: [Sesiones de Juego]
+      summary: Orquestar liquidacion consolidada (Courts -> Equipment -> Billing)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Liquidacion generada en Billing Service
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiquidacionInternalResponse"
+        "409":
+          description: Existen prestamos de implementos ACTIVOS sin devolver o sesion ya cerrada
+
+  /api/v1/sesiones-juego/{id}/liquidar:
+    post:
+      tags: [Sesiones de Juego]
+      summary: Alias de solicitar-liquidacion
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Liquidacion generada en Billing Service
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiquidacionInternalResponse"
+
+  /api/v1/sesiones-juego/{id}/cerrar:
+    post:
+      tags: [Sesiones de Juego]
+      summary: Cerrar sesion y liberar cancha (verifica estado PAGADA en Billing)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Sesion cerrada y bloques liberados
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SesionJuegoResponse"
+        "409":
+          description: Liquidacion no solicitada o pendiente de pago en Billing
+
+  /internal/v1/sesiones-juego/{id}:
+    get:
+      tags: [Sesiones de Juego]
+      summary: Validacion interna de sesion activa (usada por Equipment Service)
+      security:
+        - ServiceInternalAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Estado actual de la sesion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SesionJuegoInternalResponse"
+        "403":
+          description: Acceso exclusivo para token tecnico SERVICE_INTERNAL
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ServiceInternalAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+      example: idem-key-001
+
+  schemas:
+    SedeCreateRequest:
+      type: object
+      required: [nombre, direccion]
+      properties:
+        nombre: { type: string }
+        direccion: { type: string }
+        telefono: { type: string }
+    SedeResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        nombre: { type: string }
+        direccion: { type: string }
+        telefono: { type: string, nullable: true }
+        horaApertura: { type: string, example: "07:00:00" }
+        horaCierre: { type: string, example: "23:00:00" }
+        zonaHoraria: { type: string, example: America/Bogota }
+        activo: { type: boolean }
+    CanchaCreateRequest:
+      type: object
+      required: [sedeId, nombre, tipo, capacidadJugadores]
+      properties:
+        sedeId: { type: string, format: uuid }
+        nombre: { type: string }
+        tipo: { type: string, enum: [FUTBOL_5, FUTBOL_7, FUTBOL_8, FUTBOL_11] }
+        capacidadJugadores: { type: integer, minimum: 2 }
+        superficie: { type: string }
+        tieneIluminacion: { type: boolean }
+    CanchaEstadoRequest:
+      type: object
+      required: [estadoOperativo]
+      properties:
+        estadoOperativo: { type: string, enum: [HABILITADA, MANTENIMIENTO, INACTIVA] }
+    MantenimientoRequest:
+      type: object
+      required: [fecha, horaInicio, horaFin, motivo]
+      properties:
+        fecha: { type: string, format: date }
+        horaInicio: { type: string, example: "10:00:00" }
+        horaFin: { type: string, example: "12:00:00" }
+        motivo: { type: string }
+    CanchaResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        sedeId: { type: string, format: uuid }
+        nombre: { type: string }
+        tipo: { type: string }
+        capacidadJugadores: { type: integer }
+        superficie: { type: string }
+        tieneIluminacion: { type: boolean }
+        estadoOperativo: { type: string }
+    BloqueDisponibilidadResponse:
+      type: object
+      properties:
+        hora: { type: integer }
+        franja: { type: string, enum: [DIURNA, NOCTURNA] }
+        estado: { type: string, enum: [DISPONIBLE, RESERVADA, OCUPADA, MANTENIMIENTO] }
+    CanchaDisponibilidadResponse:
+      type: object
+      properties:
+        canchaId: { type: string, format: uuid }
+        canchaNombre: { type: string }
+        tipoCancha: { type: string }
+        estadoOperativo: { type: string }
+        bloques:
+          type: array
+          items:
+            $ref: "#/components/schemas/BloqueDisponibilidadResponse"
+    DisponibilidadDiaResponse:
+      type: object
+      properties:
+        fecha: { type: string, format: date }
+        canchas:
+          type: array
+          items:
+            $ref: "#/components/schemas/CanchaDisponibilidadResponse"
+    CrearReservaRequest:
+      type: object
+      required: [canchaId, nombreCapitan, telefonoCapitan, fecha, horaInicio, duracionHoras]
+      properties:
+        canchaId: { type: string, format: uuid }
+        nombreCapitan: { type: string }
+        telefonoCapitan: { type: string }
+        nombreEquipo: { type: string }
+        fecha: { type: string, format: date }
+        horaInicio: { type: string, example: "20:00:00" }
+        duracionHoras: { type: integer, minimum: 1, maximum: 6 }
+        abonoCop: { type: number, minimum: 0 }
+    CancelarReservaRequest:
+      type: object
+      required: [motivo]
+      properties:
+        motivo: { type: string }
+        autorizacionExcepcionalId: { type: string, format: uuid, nullable: true }
+    ReservaResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        codigoReserva: { type: string }
+        canchaId: { type: string, format: uuid }
+        nombreCapitan: { type: string }
+        telefonoCapitan: { type: string }
+        nombreEquipo: { type: string, nullable: true }
+        fecha: { type: string, format: date }
+        horaInicio: { type: string }
+        horaFin: { type: string }
+        duracionHoras: { type: integer }
+        estado: { type: string }
+        abonoCop: { type: number }
+        cargoAdministrativoPorcentaje: { type: integer, nullable: true }
+        creadoEn: { type: string, format: date-time }
+    CheckInRequest:
+      type: object
+      properties:
+        reservaId: { type: string, format: uuid }
+        canchaId: { type: string, format: uuid }
+        nombreCapitan: { type: string }
+        telefonoCapitan: { type: string }
+        nombreEquipo: { type: string }
+        fecha: { type: string, format: date }
+        horaInicio: { type: string }
+        duracionHoras: { type: integer }
+    SesionJuegoResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        reservaId: { type: string, format: uuid, nullable: true }
+        canchaId: { type: string, format: uuid }
+        canchaNombre: { type: string }
+        tipoCancha: { type: string }
+        nombreCapitan: { type: string }
+        telefonoCapitan: { type: string }
+        nombreEquipo: { type: string, nullable: true }
+        fecha: { type: string, format: date }
+        horaEntrada: { type: string, format: date-time }
+        horaSalidaProgramada: { type: string, format: date-time }
+        horaSalidaReal: { type: string, format: date-time, nullable: true }
+        duracionHorasReservadas: { type: integer }
+        liquidacionId: { type: string, format: uuid, nullable: true }
+        estado: { type: string }
+        minutosTranscurridos: { type: integer, format: int64 }
+    SesionJuegoInternalResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        estado: { type: string }
+        canchaNombre: { type: string }
+    LiquidacionInternalResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        sesionJuegoId: { type: string, format: uuid }
+        totalCop: { type: number }
+        saldoPendienteCop: { type: number }
+        estado: { type: string }
