@@ -1,0 +1,66 @@
+services:
+  db-courts:
+    image: postgres:16-alpine
+    container_name: arenacore-db-courts
+    environment:
+      POSTGRES_DB: db_courts
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-arenacore_pg_root}
+      TZ: America/Bogota
+      COURTS_MIGRATOR_USER: ${COURTS_MIGRATOR_USER:-courts_migrator}
+      COURTS_MIGRATOR_PASSWORD: ${COURTS_MIGRATOR_PASSWORD:-courts_mig_pass}
+      COURTS_APP_USER: ${COURTS_APP_USER:-courts_app}
+      COURTS_APP_PASSWORD: ${COURTS_APP_PASSWORD:-courts_app_pass}
+    ports:
+      - "${DB_COURTS_PORT:-55432}:5432"
+    volumes:
+      - pg_courts_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-courts.sh:/docker-entrypoint-initdb.d/01-init.sh:ro,Z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER:-postgres} -d db_courts"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - arenacore-net
+
+  courts-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: arenacore-courts-service
+    ports:
+      - "${COURTS_PORT:-8080}:8080"
+    environment:
+      SERVER_PORT: 8080
+      TZ: America/Bogota
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db-courts:5432/db_courts
+      SPRING_DATASOURCE_USERNAME: ${COURTS_APP_USER:-courts_app}
+      SPRING_DATASOURCE_PASSWORD: ${COURTS_APP_PASSWORD:-courts_app_pass}
+      SPRING_FLYWAY_USER: ${COURTS_MIGRATOR_USER:-courts_migrator}
+      SPRING_FLYWAY_PASSWORD: ${COURTS_MIGRATOR_PASSWORD:-courts_mig_pass}
+      ARENACORE_SECURITY_JWKS_URI: ${ARENACORE_SECURITY_JWKS_URI:-http://identity-service:8081/.well-known/jwks.json}
+      ARENACORE_IDENTITY_URL: ${ARENACORE_IDENTITY_URL:-http://identity-service:8081}
+      ARENACORE_EQUIPMENT_URL: ${ARENACORE_EQUIPMENT_URL:-http://equipment-service:8082}
+      ARENACORE_BILLING_URL: ${ARENACORE_BILLING_URL:-http://billing-service:8083}
+      ARENACORE_SERVICE_CLIENT_ID: courts-service
+      ARENACORE_SERVICE_CLIENT_SECRET: ${INTERNAL_CLIENT_COURTS_SECRET:-courts-internal-secret-2026}
+      ARENACORE_CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+    depends_on:
+      db-courts:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    networks:
+      - arenacore-net
+
+volumes:
+  pg_courts_data:
+
+networks:
+  arenacore-net:
+    external: true
