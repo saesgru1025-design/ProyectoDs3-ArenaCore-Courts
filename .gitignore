@@ -24,9 +24,11 @@ target/
 # Variables de entorno y secretos
 .env
 .env.local
-.env.*.local
+.env.*
+!.env.example
 *.pem
 *.key
+keys/
 
 # Sistema operativo
 .DS_Store

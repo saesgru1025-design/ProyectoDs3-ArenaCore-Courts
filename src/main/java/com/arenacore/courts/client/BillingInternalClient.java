@@ -34,17 +34,17 @@ public class BillingInternalClient {
 
     public LiquidacionInternalResponse crearLiquidacion(CrearLiquidacionInternalRequest request, String idempotencyKey) {
         try {
-            String token = serviceTokenClient.getServiceToken();
-            LiquidacionInternalResponse response = billingRestClient.post()
-                    .uri("/internal/v1/liquidaciones")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .headers(h -> {
-                        h.setBearerAuth(token);
-                        h.set("Idempotency-Key", idempotencyKey);
-                    })
-                    .body(request)
-                    .retrieve()
-                    .body(LiquidacionInternalResponse.class);
+            LiquidacionInternalResponse response = serviceTokenClient.executeWithToken(token ->
+                    billingRestClient.post()
+                            .uri("/internal/v1/liquidaciones")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .headers(h -> {
+                                h.setBearerAuth(token);
+                                h.set("Idempotency-Key", idempotencyKey);
+                            })
+                            .body(request)
+                            .retrieve()
+                            .body(LiquidacionInternalResponse.class));
             if (response == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Billing Service devolvió liquidación vacía");
             }
@@ -60,12 +60,12 @@ public class BillingInternalClient {
 
     public LiquidacionInternalResponse obtenerEstadoLiquidacion(UUID liquidacionId) {
         try {
-            String token = serviceTokenClient.getServiceToken();
-            LiquidacionInternalResponse response = billingRestClient.get()
-                    .uri("/internal/v1/liquidaciones/{id}", liquidacionId)
-                    .headers(h -> h.setBearerAuth(token))
-                    .retrieve()
-                    .body(LiquidacionInternalResponse.class);
+            LiquidacionInternalResponse response = serviceTokenClient.executeWithToken(token ->
+                    billingRestClient.get()
+                            .uri("/internal/v1/liquidaciones/{id}", liquidacionId)
+                            .headers(h -> h.setBearerAuth(token))
+                            .retrieve()
+                            .body(LiquidacionInternalResponse.class));
             if (response == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Billing Service devolvió respuesta vacía");
             }
