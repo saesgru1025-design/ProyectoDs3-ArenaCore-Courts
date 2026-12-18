@@ -32,12 +32,12 @@ public class EquipmentInternalClient {
 
     public CargosSesionInternalResponse obtenerCargosSesion(UUID sesionJuegoId) {
         try {
-            String token = serviceTokenClient.getServiceToken();
-            CargosSesionInternalResponse response = equipmentRestClient.get()
-                    .uri("/internal/v1/prestamos/sesion/{id}/cargos", sesionJuegoId)
-                    .headers(h -> h.setBearerAuth(token))
-                    .retrieve()
-                    .body(CargosSesionInternalResponse.class);
+            CargosSesionInternalResponse response = serviceTokenClient.executeWithToken(token ->
+                    equipmentRestClient.get()
+                            .uri("/internal/v1/prestamos/sesion/{id}/cargos", sesionJuegoId)
+                            .headers(h -> h.setBearerAuth(token))
+                            .retrieve()
+                            .body(CargosSesionInternalResponse.class));
             if (response == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Respuesta vacía de Equipment Service");
             }

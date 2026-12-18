@@ -32,12 +32,12 @@ public class IdentityInternalClient {
 
     public boolean esAutorizacionAprobada(UUID autorizacionId, UUID reservaId) {
         try {
-            String token = serviceTokenClient.getServiceToken();
-            AutorizacionInternalResponse auth = identityRestClient.get()
-                    .uri("/internal/v1/autorizaciones/{id}", autorizacionId)
-                    .headers(h -> h.setBearerAuth(token))
-                    .retrieve()
-                    .body(AutorizacionInternalResponse.class);
+            AutorizacionInternalResponse auth = serviceTokenClient.executeWithToken(token ->
+                    identityRestClient.get()
+                            .uri("/internal/v1/autorizaciones/{id}", autorizacionId)
+                            .headers(h -> h.setBearerAuth(token))
+                            .retrieve()
+                            .body(AutorizacionInternalResponse.class));
             return auth != null
                     && "APROBADA".equals(auth.estado())
                     && reservaId.equals(auth.referenciaExternaId());

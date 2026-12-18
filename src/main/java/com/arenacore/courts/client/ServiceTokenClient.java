@@ -7,10 +7,12 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.function.Function;
 
 @Component
 public class ServiceTokenClient {
@@ -49,7 +51,7 @@ public class ServiceTokenClient {
                     .retrieve()
                     .body(Map.class);
             if (body == null || body.get("accessToken") == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Identity no devolvió token de servicio");
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Identity no devolvio token de servicio");
             }
             this.cachedToken = body.get("accessToken").toString();
             long expiresIn = body.get("expiresIn") instanceof Number n ? n.longValue() : 3600L;
@@ -58,6 +60,31 @@ public class ServiceTokenClient {
         } catch (RestClientException ex) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "No se pudo autenticar servicio contra Identity Service: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Ejecuta una llamada autenticada con el token de servicio vigente.
+     * Si el destino responde 401 (por ejemplo, tras rotar o reiniciar Identity), invalida el
+     * token cacheado y reintenta una sola vez con un token nuevo.
+     */
+    public <T> T executeWithToken(Function<String, T> request) {
+        String token = getServiceToken();
+        try {
+            return request.apply(token);
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() != HttpStatus.UNAUTHORIZED.value()) {
+                throw ex;
+            }
+            invalidateCachedToken(token);
+            return request.apply(getServiceToken());
+        }
+    }
+
+    public synchronized void invalidateCachedToken(String failedToken) {
+        if (failedToken != null && failedToken.equals(this.cachedToken)) {
+            this.cachedToken = null;
+            this.expiresAt = Instant.EPOCH;
         }
     }
 }
